@@ -57,10 +57,37 @@ tb3_pid=$!
     -device hakoniwa-asset,asset=RxLineTrace,config=rx.json,robot=RX,addr=0xe00000,delta-us=$step_us,in-channel=0,out-channel=1,in-size=16,out-size=16 \
     > "$out/qemu.log" 2>&1 &
 qemu_pid=$!
+
+# A process that exits before the stop is a failed run: report it with
+# its exit status and the end of its log.
+failed=0
+check_alive() {
+  local name pid log st
+  for name in bridge tb3_sim qemu; do
+    case $name in
+      bridge) pid=$bridge log=bridge.log ;;
+      tb3_sim) pid=$tb3_pid log=tb3.log ;;
+      qemu) pid=$qemu_pid log=qemu.log ;;
+    esac
+    kill -0 $pid 2>/dev/null && continue
+    wait $pid 2>/dev/null
+    st=$?
+    echo "$name exited early (status $st); end of $out/$log:" >&2
+    tail -5 "$out/$log" >&2
+    failed=1
+  done
+  return $failed
+}
+
 sleep 4
-hako-cmd start > /dev/null 2>&1
-echo "running for $seconds s; progress in $out/bridge.log"
-sleep "$seconds"
+if check_alive; then
+  hako-cmd start > /dev/null 2>&1
+  echo "running for $seconds s; progress in $out/bridge.log"
+  for i in $(seq "$seconds"); do
+    sleep 1
+    check_alive || break
+  done
+fi
 hako-cmd stop > /dev/null 2>&1
 sleep 1
 hako-cmd reset > /dev/null 2>&1
@@ -73,3 +100,10 @@ sleep 1
 kill -9 $qemu_pid $bridge $tb3_pid 2>/dev/null
 wait 2>/dev/null
 grep '^t=' "$out/bridge.log" | tail -3
+[ $failed = 0 ] || exit 1
+# The trace must show simulated time going on (QEMU runs at about 0.85x
+# real time) and the guest handling steps.
+awk -v need="$seconds" '/^t=/ { t = $2; for (i = 1; i <= NF; i++) if ($i ~ /^steps=/) s = substr($i, 7) }
+     END { if (t + 0 < need / 2 || s + 0 == 0) {
+             printf "trace ends at t=%s s with steps=%s; expected t >= %s s\n", t, s, need / 2 > "/dev/stderr"
+             exit 1 } }' "$out/bridge.log"
