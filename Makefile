@@ -10,6 +10,9 @@ RX_GCC ?= rx-elf-gcc
 RX_TOOLCHAIN ?=
 RX_RUST ?= ../rx_rust_toolchain/rx-rust
 RX_RT_REV ?= 41e6f7dec29c7b04dba1f0f6cf16ad2c1458db72
+# The guest's CPU: rxv1 (QEMU's default RX62N core) or rxv2, rxv3, rxv3e
+# (run with the same RX_CPU so that QEMU gets -cpu).
+RX_CPU ?= rxv1
 
 HAKO_CFLAGS = -I$(HAKO_PREFIX)/include/hakoniwa -L$(HAKO_PREFIX)/lib \
 	      -Wl,-rpath,$(abspath $(HAKO_PREFIX))/lib -lassets -lconductor
@@ -41,6 +44,7 @@ $(BUILD)/rust/rx-none-elf/release/rx-linetrace: $(BUILD)/rx-rt/.rev-$(RX_RT_REV)
 	@test -x "$(RX_TOOLCHAIN)/bin/cargo" || \
 	   { echo "set RX_TOOLCHAIN to an rx-rust toolchain (docs/linetrace.md)"; exit 1; }
 	cd guests/rx-linetrace && RUSTC=$(abspath $(RX_TOOLCHAIN))/bin/rustc \
+	   CARGO_TARGET_RX_NONE_ELF_RUSTFLAGS="-C target-cpu=$(RX_CPU)" \
 	   $(abspath $(RX_TOOLCHAIN))/bin/cargo build \
 	   --release --target-dir $(abspath $(BUILD))/rust
 

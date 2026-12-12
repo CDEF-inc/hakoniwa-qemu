@@ -2,6 +2,8 @@
 # Line-trace demo: the Rust controller in QEMU's RX drives the MuJoCo
 # TurtleBot3 of hakoniwa-mujoco-robots around an oval of tape.
 #   run-linetrace.sh [SECONDS]
+# RX_CPU picks QEMU's core (default rxv1, the RX62N's); it must match the
+# RX_CPU that `make linetrace` built the guest for.
 # MUJOCO_ROBOTS is a hakoniwa-mujoco-robots checkout built against
 # $HAKO_PREFIX (docs/linetrace.md). HAKO_TB3_DISABLE_VIEWER=1 runs headless.
 set -u
@@ -14,6 +16,12 @@ qemu=$QEMU_BUILD/qemu-system-rx
 tb3=$mj/src/cmake-build/main_for_sample/tb3/tb3_sim
 guest=$BUILD/rx-linetrace.rom
 step_us=10000
+rx_cpu=${RX_CPU:-rxv1}
+case $rx_cpu in
+  rxv1) cpu_opt=() ;;
+  rxv2|rxv3|rxv3e) cpu_opt=(-cpu "$rx_cpu") ;;
+  *) echo "RX_CPU must be rxv1, rxv2, rxv3 or rxv3e" >&2; exit 1 ;;
+esac
 
 for f in "$qemu" "$tb3" "$BUILD/linetrace-bridge" "$guest"; do
   [ -x "$f" ] || [ -f "$f" ] || { echo "missing $f; see docs/linetrace.md" >&2; exit 1; }
@@ -55,7 +63,7 @@ sleep 1
     HAKO_TB3_MAX_YAW_ACCELERATION=20 HAKO_TB3_MAX_LINEAR_ACCELERATION=1 \
     exec "$tb3") > "$out/tb3.log" 2>&1 &
 tb3_pid=$!
-"$qemu" -M gdbsim-r5f562n8 -bios "$guest" -display none \
+"$qemu" -M gdbsim-r5f562n8 "${cpu_opt[@]}" -bios "$guest" -display none \
     -serial none -monitor none -icount shift=7,sleep=off \
     -device hakoniwa-asset,asset=RxLineTrace,config=rx.json,robot=RX,addr=0xe00000,delta-us=$step_us,in-channel=0,out-channel=1,in-size=16,out-size=16 \
     > "$out/qemu.log" 2>&1 &

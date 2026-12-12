@@ -1,6 +1,8 @@
 # Needs a CDEF-inc/rx-rust toolchain, 2026-11-18 or later (RX inline
 # assembly stable, a prebuilt RXv1 core). QEMU's gdbsim-r5f562n8 is an
 # RX62N: RXv1.
+# `make linetrace RX_CPU=rxv3e` appends -C target-cpu=rxv3e (run QEMU with
+# the same -cpu; see docs/linetrace.md).
 [build]
 target = "rx-none-elf"
 
