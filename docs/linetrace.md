@@ -78,11 +78,27 @@ QEMU's gdbsim-r5f562n8 is an RX62N, so the guest drives CMT0 by address.
    `build/rx-rt`. The guest is a 512 KB code-flash image,
    `build/rx-linetrace.rom`, which QEMU loads with `-bios`.
 
+   `RX_CPU` picks the core the guest is built for: `rxv1` (default, the
+   RX62N's), `rxv2`, `rxv3` or `rxv3e`. For RXv2 and later the executor's
+   atomics use `movli`/`movco`, so such a guest only runs on QEMU with the
+   same `-cpu`. Only the core changes: the board stays gdbsim-r5f562n8,
+   with the RX62N's memory map and peripherals.
+
+   ```bash
+   make linetrace RX_TOOLCHAIN=/path/to/rx-toolchain-x86_64-linux RX_CPU=rxv3e
+   ```
+
 ## Run
 
 ```bash
 scripts/run-linetrace.sh 80     # seconds; MUJOCO_ROBOTS=checkout if elsewhere
+RX_CPU=rxv3e scripts/run-linetrace.sh 80   # a guest built with RX_CPU=rxv3e
 ```
+
+`RX_CPU` must match the build: it adds `-cpu` to QEMU. An RXv3e guest on
+the default core never handles a step, and the script reports the short
+trace. The RXv2 and later cores come from CDEF-inc/qemu's rx/v11.1, merged
+into hakoniwa/v11.1.
 
 The script writes the course world and a TB3 manifest that uses it into
 the hakoniwa-mujoco-robots checkout (`models/tb3/linetrace_world.xml`,
