@@ -1,0 +1,72 @@
+# Line-trace demo: Rust on QEMU RX drives a MuJoCo TurtleBot3
+
+A Rust program on the RX in QEMU traces a line with the TurtleBot3 Burger
+of [hakoniwa-mujoco-robots](https://github.com/hakoniwalab/hakoniwa-mujoco-robots)
+(MIT). The course is an oval of black tape on a white floor, shown in the
+MuJoCo viewer.
+
+```
+QEMU (RX62N, Rust guest) --RX/actuator--> bridge --TB3/hako_cmd_game--> tb3_sim (MuJoCo)
+                         <--RX/sensor----        <--TB3/base_link_pos--
+```
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| `guests/rx-linetrace` | QEMU RX | Each 10 ms step: reads the line sensor (0 black .. 100 white), PD control on the tape's outer edge, writes forward speed and turn rate |
+| `demos/linetrace/bridge.c` | host | Computes the downward line sensor from the TB3 pose and the course; turns the guest's command into the gamepad PDU tb3_sim reads; runs the conductor |
+| `demos/linetrace/course.py` | host | The course: generates the MuJoCo world (TB3 Burger + tape) |
+| tb3_sim | host | hakoniwa-mujoco-robots' TB3 simulator and viewer, unmodified |
+
+The line sensor is computed, not rendered: tb3_sim's camera could see the
+tape, but a 320x240 image does not fit the 256-byte PDU window and costs
+rendering time.
+
+## Build
+
+1. Build Hakoniwa and QEMU as in the README (`scripts/build-hakoniwa.sh`,
+   `scripts/build-qemu.sh`).
+2. Build hakoniwa-mujoco-robots against the same Hakoniwa install, so
+   that all assets share one shared-memory layout. Its submodule pins an
+   older core-pro; it builds against `HAKO_REF` unchanged.
+
+   ```bash
+   sudo apt-get install -y libglfw3-dev libboost-dev
+   git clone https://github.com/hakoniwalab/hakoniwa-mujoco-robots.git ../hakoniwa/hakoniwa-mujoco-robots
+   cd ../hakoniwa/hakoniwa-mujoco-robots
+   git submodule update --init --recursive
+   export HAKONIWA_CORE_ROOT=/path/to/hakoniwa-qemu/build/install
+   python3 thirdparty/hakoniwa-pdu-endpoint/tools/hako.py build \
+     --config config/build/hakoniwa-pdu-endpoint-core.yaml
+   python3 thirdparty/hakoniwa-pdu-endpoint/tools/hako.py install \
+     --config config/build/hakoniwa-pdu-endpoint-core.yaml --install-dir ../mj-install
+   HAKONIWA_PDU_ENDPOINT_ROOT=$(realpath ../mj-install) ./build.bash
+   ```
+
+   Tested with hakoniwa-mujoco-robots 4fa33d8.
+3. `make linetrace` builds the bridge and the guest. The guest needs the
+   CDEF-inc/rx-rust toolchain tree (`RX_RUST`, default
+   `../rx_rust_toolchain/rx-rust`).
+
+## Run
+
+```bash
+scripts/run-linetrace.sh 80     # seconds; MUJOCO_ROBOTS=checkout if elsewhere
+```
+
+The script writes the course world and a TB3 manifest that uses it into
+the hakoniwa-mujoco-robots checkout (`models/tb3/linetrace_world.xml`,
+`config/assets/tb3-linetrace-asset.json`), starts the bridge, tb3_sim and
+QEMU, and logs every 100 ms to `build/linetrace/bridge.log`.
+`HAKO_TB3_DISABLE_VIEWER=1` runs without the window.
+
+tb3_sim is started without its own conductor, without the gamepad
+deadzone (it would zero small corrections), and with higher yaw rate and
+acceleration limits than its gamepad defaults.
+
+## Timing
+
+The guest steps 10 ms (`delta-us=10000`); the bridge follows the same
+two-half protocol as the QEMU device. tb3_sim steps 1 ms and does not
+follow that protocol, so runs are not bit-for-bit repeatable. tb3_sim
+paces itself to real time; with `-icount shift=7` QEMU keeps up (about
+0.85x real time in a headless run).

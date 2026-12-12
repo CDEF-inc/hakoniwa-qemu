@@ -1,0 +1,10 @@
+{
+  "paths": [
+    { "id": "tb3", "path": "tb3-pdutypes.json" },
+    { "id": "rx", "path": "rx-pdutypes.json" }
+  ],
+  "robots": [
+    { "name": "TB3", "pdutypes_id": "tb3" },
+    { "name": "RX", "pdutypes_id": "rx" }
+  ]
+}

@@ -1,0 +1,11 @@
+# Needs a Rust toolchain with the rx-none-elf target (CDEF-inc/rx-rust).
+# QEMU's gdbsim-r5f562n8 is an RX62N: RXv1.
+[build]
+target = "rx-none-elf"
+
+[target.rx-none-elf]
+rustflags = ["-C", "link-arg=-Tlink.ld", "-C", "target-cpu=rxv1"]
+
+[unstable]
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]

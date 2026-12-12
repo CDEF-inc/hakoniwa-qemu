@@ -23,6 +23,12 @@ QEMU gdbsim-r5f562n8, -icount shift=4,sleep=off
 
 The plant integrates `x += u / 100` every 1 ms step, and x settles at 1000.
 
+## Demo: line trace with a MuJoCo TurtleBot3
+
+A Rust controller on the RX in QEMU drives the TurtleBot3 of
+hakoniwa-mujoco-robots around an oval of tape, shown in the MuJoCo
+viewer. See [docs/linetrace.md](docs/linetrace.md).
+
 ## Build and run
 
 Needs cmake, ninja, a host C/C++ compiler, the QEMU build dependencies,
@@ -55,6 +61,8 @@ runs are reproducible.
 | `pdu/` | Hakoniwa robot and PDU definitions (`custom.json`, `pdutypes.json`) |
 | `assets/plant/` | Host plant asset; also starts the conductor |
 | `guests/rx-baremetal/` | Bare-metal RX guest: P controller polling the MMIO window |
+| `guests/rx-linetrace/` | Rust RX guest: line-trace controller |
+| `demos/linetrace/` | Line-trace course, PDU definitions, and the TB3 bridge asset |
 | `scripts/` | Build and run scripts |
 | `test/` | Reference model and determinism test |
 | `docs/` | Protocol and device notes |
