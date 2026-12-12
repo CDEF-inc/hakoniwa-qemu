@@ -1,0 +1,8 @@
+# Needs a CDEF-inc/rx-rust toolchain, 2026-11-18 or later (RX inline
+# assembly stable, a prebuilt RXv1 core). QEMU's gdbsim-r5f562n8 is an
+# RX62N: RXv1.
+[build]
+target = "rx-none-elf"
+
+[target.rx-none-elf]
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "target-cpu=rxv1"]
