@@ -102,6 +102,17 @@ follow that protocol, so runs are not bit-for-bit repeatable. tb3_sim
 paces itself to real time; with `-icount shift=7` QEMU keeps up (about
 0.85x real time in a headless run).
 
-In a headless run QEMU's CPU thread is nearly idle; QEMU still takes about
-70% of a core, in the device's Hakoniwa thread, which waits for the
-conductor by polling (as the bridge's threads do).
+CPU use in a headless run, per thread:
+
+| Thread | CPU | Why |
+| --- | --- | --- |
+| QEMU's CPU thread | ~10% | the guest sleeps in `wait` between steps |
+| QEMU's hakoniwa-asset thread | ~80% | `hako_asset_usleep` |
+| bridge, asset (main) thread | ~100% | `hako_asset_usleep` |
+| bridge, conductor thread | ~10% | sleeps 100 us when idle (`HAKO_CONDUCTOR_IDLE_SLEEP_USEC`, set by the run script; ~100% when it yields instead) |
+
+`hako_asset_usleep` waits for the world time in a loop without sleeping
+or yielding (`hako_asset_impl_proc` in core-pro's
+`sources/assets/callback/src/hako_asset_impl.cpp`), and core-pro has no
+setting for it. A 500 us conductor sleep slows the run slightly (17.0 s
+of simulated time in 20 s, against 17.5 s).

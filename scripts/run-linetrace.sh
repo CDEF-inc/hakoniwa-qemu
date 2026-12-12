@@ -40,6 +40,9 @@ json.dump(m, open(f"{mj}/config/assets/tb3-linetrace-asset.json", "w"), indent=2
 EOF
 
 hako-cmd recover > /dev/null 2>&1
+# The bridge's conductor thread sleeps 100 us when the world time cannot
+# move, instead of yielding in a loop: one core less, same speed.
+export HAKO_CONDUCTOR_IDLE_SLEEP_USEC=${HAKO_CONDUCTOR_IDLE_SLEEP_USEC:-100}
 cd "$out/pdu"
 "$BUILD/linetrace-bridge" bridge.json $step_us > "$out/bridge.log" 2>&1 &
 bridge=$!
