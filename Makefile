@@ -4,16 +4,19 @@
 BUILD ?= build
 HAKO_PREFIX ?= $(BUILD)/install
 RX_GCC ?= rx-elf-gcc
-# Stage1 rustc and stage0 cargo of a CDEF-inc/rx-rust tree.
+# The Rust guest: an unpacked CDEF-inc/rx-rust toolchain archive,
+# toolchain-2026-11-18 or later (cargo, rustc, rx-elf-objcopy), and a clone of
+# CDEF-inc/rx-rust that rx-rt (with its executor) is taken from at RX_RT_REV.
+RX_TOOLCHAIN ?=
 RX_RUST ?= ../rx_rust_toolchain/rx-rust
-RX_RUST_HOST ?= $(RX_RUST)/rust/build/x86_64-unknown-linux-gnu
+RX_RT_REV ?= 41e6f7dec29c7b04dba1f0f6cf16ad2c1458db72
 
 HAKO_CFLAGS = -I$(HAKO_PREFIX)/include/hakoniwa -L$(HAKO_PREFIX)/lib \
 	      -Wl,-rpath,$(abspath $(HAKO_PREFIX))/lib -lassets -lconductor
 
 all: $(BUILD)/plant $(BUILD)/rx-baremetal.elf
 
-linetrace: $(BUILD)/linetrace-bridge $(BUILD)/rust/rx-none-elf/release/rx-linetrace
+linetrace: $(BUILD)/linetrace-bridge $(BUILD)/rx-linetrace.rom
 
 $(BUILD)/plant: assets/plant/plant.c
 	@mkdir -p $(BUILD)
@@ -28,14 +31,26 @@ $(BUILD)/rx-baremetal.elf: guests/rx-baremetal/start.S guests/rx-baremetal/guest
 	$(RX_GCC) -O2 -nostdlib -ffreestanding -Wl,-e,_start -Wl,-Ttext=0x1000 \
 	   -o $@ $^
 
-$(BUILD)/rust/rx-none-elf/release/rx-linetrace: FORCE
-	cd guests/rx-linetrace && RUSTC=$(abspath $(RX_RUST_HOST))/stage1/bin/rustc \
-	   RUSTC_BOOTSTRAP=1 $(abspath $(RX_RUST_HOST))/stage0/bin/cargo build \
+$(BUILD)/rx-rt/.rev-$(RX_RT_REV):
+	rm -rf $(BUILD)/rx-rt && mkdir -p $(BUILD)/rx-rt
+	git -C $(RX_RUST) archive $(RX_RT_REV) crates/rx-rt \
+	   | tar -x --strip-components=2 -C $(BUILD)/rx-rt
+	touch $@
+
+$(BUILD)/rust/rx-none-elf/release/rx-linetrace: $(BUILD)/rx-rt/.rev-$(RX_RT_REV) FORCE
+	@test -x "$(RX_TOOLCHAIN)/bin/cargo" || \
+	   { echo "set RX_TOOLCHAIN to an rx-rust toolchain (docs/linetrace.md)"; exit 1; }
+	cd guests/rx-linetrace && RUSTC=$(abspath $(RX_TOOLCHAIN))/bin/rustc \
+	   $(abspath $(RX_TOOLCHAIN))/bin/cargo build \
 	   --release --target-dir $(abspath $(BUILD))/rust
+
+# The 512 KB code flash image (with the reset vector) for -bios.
+$(BUILD)/rx-linetrace.rom: $(BUILD)/rust/rx-none-elf/release/rx-linetrace
+	$(RX_TOOLCHAIN)/bin/rx-elf-objcopy -O binary $< $@
 
 clean:
 	rm -rf $(BUILD)/plant $(BUILD)/rx-baremetal.elf $(BUILD)/linetrace-bridge \
-	   $(BUILD)/rust
+	   $(BUILD)/rust $(BUILD)/rx-rt $(BUILD)/rx-linetrace.rom
 
 FORCE:
 .PHONY: all linetrace clean FORCE

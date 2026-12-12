@@ -43,8 +43,8 @@ struct rx_sensor {
 struct rx_actuator {
     int32_t forward;   /* -1000 .. 1000 of the TB3's max linear velocity */
     int32_t turn;      /* -1000 .. 1000 of max yaw rate, + = left */
-    uint32_t polls;
-    uint32_t reserved;
+    uint32_t ticks;    /* guest timer ticks in the last step */
+    uint32_t steps;    /* steps the guest handled */
 };
 
 static long step_us = 10000;
@@ -138,9 +138,9 @@ static int on_manual_timing_control(hako_asset_context_t *ctx)
         }
         if (s.seq % 10 == 0) {
             printf("t=%8.2f s  x=%7.3f y=%7.3f yaw=%7.1f deg  reflect=%3d"
-                   "  forward=%5d turn=%5d  polls=%u\n",
+                   "  forward=%5d turn=%5d  ticks=%u steps=%u\n",
                    hako_asset_simulation_time() / 1e6, x, y,
-                   yaw * 180 / M_PI, s.reflect, a.forward, a.turn, a.polls);
+                   yaw * 180 / M_PI, s.reflect, a.forward, a.turn, a.ticks, a.steps);
             fflush(stdout);
         }
         s.seq++;

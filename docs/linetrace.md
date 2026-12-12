@@ -12,7 +12,7 @@ QEMU (RX62N, Rust guest) --RX/actuator--> bridge --TB3/hako_cmd_game--> tb3_sim 
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| `guests/rx-linetrace` | QEMU RX | Each 10 ms step: reads the line sensor (0 black .. 100 white), PD control on the tape's outer edge, writes forward speed and turn rate |
+| `guests/rx-linetrace` | QEMU RX | An async task on rx-rt's executor. Each 10 ms step: reads the line sensor (0 black .. 100 white), PD control on the tape's outer edge, writes forward speed and turn rate |
 | `demos/linetrace/bridge.c` | host | Computes the downward line sensor from the TB3 pose and the course; turns the guest's command into the gamepad PDU tb3_sim reads; runs the conductor |
 | `demos/linetrace/course.py` | host | The course: generates the MuJoCo world (TB3 Burger + tape) |
 | tb3_sim | host | hakoniwa-mujoco-robots' TB3 simulator and viewer, unmodified |
@@ -20,6 +20,28 @@ QEMU (RX62N, Rust guest) --RX/actuator--> bridge --TB3/hako_cmd_game--> tb3_sim 
 The line sensor is computed, not rendered: tb3_sim's camera could see the
 tape, but a 320x240 image does not fit the 256-byte PDU window and costs
 rendering time.
+
+## The guest
+
+`guests/rx-linetrace` runs on rx-rt (CDEF-inc/rx-rust): its reset
+handler, vector tables and `link.x`, and its embassy executor (feature
+`executor`). The control loop is one `async` task:
+
+```rust
+loop {
+    next_step(&mut step).await;   // sleeps until the device's STEP changes
+    // read IN[0], PD control, write OUT[0..3]
+}
+```
+
+The hakoniwa-asset device has no interrupt line, so CMT0 interrupts every
+1 ms; its handler reads STEP and wakes the task when it has changed.
+While no task is ready the executor sleeps in `wait`, and QEMU's CPU
+thread is idle. OUT[2] reports the CMT0 ticks between two steps (10) and
+OUT[3] the steps handled; the bridge logs both.
+
+The rx-hal crates (rx72-hal, rx74-hal) are for the RX72M and RX74 boards;
+QEMU's gdbsim-r5f562n8 is an RX62N, so the guest drives CMT0 by address.
 
 ## Build
 
@@ -43,9 +65,18 @@ rendering time.
    ```
 
    Tested with hakoniwa-mujoco-robots 4fa33d8.
-3. `make linetrace` builds the bridge and the guest. The guest needs the
-   CDEF-inc/rx-rust toolchain tree (`RX_RUST`, default
-   `../rx_rust_toolchain/rx-rust`).
+3. Build the bridge and the guest:
+
+   ```bash
+   make linetrace RX_TOOLCHAIN=/path/to/rx-toolchain-x86_64-linux
+   ```
+
+   `RX_TOOLCHAIN` is an unpacked CDEF-inc/rx-rust toolchain archive,
+   `toolchain-2026-11-18` or later (stable RX inline assembly, prebuilt
+   RXv1 core). rx-rt is taken from a clone of CDEF-inc/rx-rust (`RX_RUST`,
+   default `../rx_rust_toolchain/rx-rust`) at `RX_RT_REV` into
+   `build/rx-rt`. The guest is a 512 KB code-flash image,
+   `build/rx-linetrace.rom`, which QEMU loads with `-bios`.
 
 ## Run
 
@@ -70,3 +101,7 @@ two-half protocol as the QEMU device. tb3_sim steps 1 ms and does not
 follow that protocol, so runs are not bit-for-bit repeatable. tb3_sim
 paces itself to real time; with `-icount shift=7` QEMU keeps up (about
 0.85x real time in a headless run).
+
+In a headless run QEMU's CPU thread is nearly idle; QEMU still takes about
+70% of a core, in the device's Hakoniwa thread, which waits for the
+conductor by polling (as the bridge's threads do).

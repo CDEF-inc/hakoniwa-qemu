@@ -5,6 +5,13 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[dependencies]
+# rx-rt of CDEF-inc/rx-rust, unpacked into build/rx-rt by `make linetrace`
+# (RX_RT_REV in the Makefile): startup, vectors, link.x and the executor.
+rx-rt = { path = "../../build/rx-rt", features = ["critical-section", "executor"] }
+critical-section = "1.2"
+embassy-executor = "0.10"
+
 [[bin]]
 name = "rx-linetrace"
 test = false
@@ -16,4 +23,5 @@ panic = "abort"
 debug = true
 
 [profile.dev]
+opt-level = 1
 panic = "abort"

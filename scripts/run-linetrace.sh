@@ -12,7 +12,7 @@ mj=$(cd "$mj" && pwd) || exit 1
 out=$BUILD/linetrace
 qemu=$QEMU_BUILD/qemu-system-rx
 tb3=$mj/src/cmake-build/main_for_sample/tb3/tb3_sim
-guest=$BUILD/rust/rx-none-elf/release/rx-linetrace
+guest=$BUILD/rx-linetrace.rom
 step_us=10000
 
 for f in "$qemu" "$tb3" "$BUILD/linetrace-bridge" "$guest"; do
@@ -40,7 +40,6 @@ json.dump(m, open(f"{mj}/config/assets/tb3-linetrace-asset.json", "w"), indent=2
 EOF
 
 hako-cmd recover > /dev/null 2>&1
-head -c 16 /dev/zero > "$out/bios.bin"
 cd "$out/pdu"
 "$BUILD/linetrace-bridge" bridge.json $step_us > "$out/bridge.log" 2>&1 &
 bridge=$!
@@ -53,9 +52,8 @@ sleep 1
     HAKO_TB3_MAX_YAW_ACCELERATION=20 HAKO_TB3_MAX_LINEAR_ACCELERATION=1 \
     exec "$tb3") > "$out/tb3.log" 2>&1 &
 tb3_pid=$!
-"$qemu" -M gdbsim-r5f562n8 -bios "$out/bios.bin" -display none \
+"$qemu" -M gdbsim-r5f562n8 -bios "$guest" -display none \
     -serial none -monitor none -icount shift=7,sleep=off \
-    -device loader,file="$guest",cpu-num=0 \
     -device hakoniwa-asset,asset=RxLineTrace,config=rx.json,robot=RX,addr=0xe00000,delta-us=$step_us,in-channel=0,out-channel=1,in-size=16,out-size=16 \
     > "$out/qemu.log" 2>&1 &
 qemu_pid=$!
