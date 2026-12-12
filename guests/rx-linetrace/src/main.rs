@@ -66,13 +66,18 @@ extern "C" fn cmi0() {
         });
     }
 }
+// RXv3 and later save the registers in register bank 1 (`save` / `rstr`);
+// the bank is CMT0's priority level, and nothing else uses it.
+#[cfg(target_feature = "rxv3")]
+rx_rt::interrupt!(28, cmi0, bank = 1);
+#[cfg(not(target_feature = "rxv3"))]
 rx_rt::interrupt!(28, cmi0);
 
 fn start_cmt0() {
     unsafe {
         write_volatile(reg::CMCOR0, CMT0_COUNTS_PER_MS - 1);
         write_volatile(reg::CMCR0, 1 << 6); // CMIE, CKS = PCLK/8
-        write_volatile(reg::IPR04, 1);
+        write_volatile(reg::IPR04, 1); // the bank number on RXv3
         write_volatile(reg::IER03, read_volatile(reg::IER03) | 1 << 4);
         write_volatile(reg::CMSTR0, 1);
     }

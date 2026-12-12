@@ -81,7 +81,8 @@ QEMU's gdbsim-r5f562n8 is an RX62N, so the guest drives CMT0 by address.
    `RX_CPU` picks the core the guest is built for: `rxv1` (default, the
    RX62N's), `rxv2`, `rxv3` or `rxv3e`. For RXv2 and later the executor's
    atomics use `movli`/`movco`, so such a guest only runs on QEMU with the
-   same `-cpu`. Only the core changes: the board stays gdbsim-r5f562n8,
+   same `-cpu`. On RXv3 and later the CMT0 handler saves the registers in
+   register bank 1 (`save #1` / `rstr #1`) instead of on the stack. Only the core changes: the board stays gdbsim-r5f562n8,
    with the RX62N's memory map and peripherals.
 
    ```bash
