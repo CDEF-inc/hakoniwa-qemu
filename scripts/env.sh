@@ -2,7 +2,7 @@
 # from the environment.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Absolute, since run-demo.sh runs the assets from pdu/.
-BUILD=${HAKO_BUILD_ABSOLUTE:-$(realpath -m "${BUILD:-$ROOT/build}")}
+BUILD=$(realpath -m "${BUILD:-$ROOT/build}")
 # hakoniwa-core-pro, pinned to the commit the demo was tested with.
 HAKO_REPO=${HAKO_REPO:-https://github.com/hakoniwalab/hakoniwa-core-pro.git}
 HAKO_REF=${HAKO_REF:-722ce022201547eca00c7ab630392faa53f2a431}
