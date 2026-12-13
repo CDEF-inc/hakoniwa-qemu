@@ -13,6 +13,8 @@ RX_RT_REV ?= 41e6f7dec29c7b04dba1f0f6cf16ad2c1458db72
 # The guest's CPU: rxv1 (QEMU's default RX62N core) or rxv2, rxv3, rxv3e
 # (run with the same RX_CPU so that QEMU gets -cpu).
 RX_CPU ?= rxv1
+# Extra Cargo flags for callers with a prepared offline cache.
+RX_CARGO_FLAGS ?=
 
 HAKO_CFLAGS = -I$(HAKO_PREFIX)/include/hakoniwa -L$(HAKO_PREFIX)/lib \
 	      -Wl,-rpath,$(abspath $(HAKO_PREFIX))/lib -lassets -lconductor
@@ -36,7 +38,7 @@ $(BUILD)/rx-baremetal.elf: guests/rx-baremetal/start.S guests/rx-baremetal/guest
 
 $(BUILD)/rx-rt/.rev-$(RX_RT_REV):
 	rm -rf $(BUILD)/rx-rt && mkdir -p $(BUILD)/rx-rt
-	git -C $(RX_RUST) archive $(RX_RT_REV) crates/rx-rt \
+	git -C "$(RX_RUST)" archive $(RX_RT_REV) crates/rx-rt \
 	   | tar -x --strip-components=2 -C $(BUILD)/rx-rt
 	touch $@
 
@@ -46,7 +48,7 @@ $(BUILD)/rust/rx-none-elf/release/rx-linetrace: $(BUILD)/rx-rt/.rev-$(RX_RT_REV)
 	cd guests/rx-linetrace && RUSTC=$(abspath $(RX_TOOLCHAIN))/bin/rustc \
 	   CARGO_TARGET_RX_NONE_ELF_RUSTFLAGS="-C target-cpu=$(RX_CPU)" \
 	   $(abspath $(RX_TOOLCHAIN))/bin/cargo build \
-	   --release --target-dir $(abspath $(BUILD))/rust
+	   --release --target-dir $(abspath $(BUILD))/rust $(RX_CARGO_FLAGS)
 
 # The 512 KB code flash image (with the reset vector) for -bios.
 $(BUILD)/rx-linetrace.rom: $(BUILD)/rust/rx-none-elf/release/rx-linetrace
