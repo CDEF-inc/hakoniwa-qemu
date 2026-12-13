@@ -48,10 +48,20 @@ the environment.
 
 ### Building with tools/hako.py
 
-For the plant and bare-metal RX demo, use Python 3.12 or later with the
-same build tools, including pkg-config, glib and pixman. Have the
-hakoniwa-core-pro checkout with its submodules and the CDEF-inc QEMU
-checkout with the required Meson subprojects ready before building.
+Use Python 3.12 or later on native Apple-silicon macOS or x86-64 Linux
+(including WSL2). On macOS, use the Xcode Command Line Tools and
+Homebrew's `cmake`, `ninja`, `pkgconf`, `glib` and `pixman`. On Ubuntu
+24.04, use `build-essential`, `git`, `cmake`, `ninja-build`, `pkg-config`,
+`libglib2.0-dev`, `libpixman-1-dev`, `zlib1g-dev` and the
+`venv` package for your Python (for example `python3.12-venv`).
+
+Prepare the hakoniwa-core-pro checkout with its submodules and the
+CDEF-inc QEMU checkout. `configure` may download pinned QEMU subprojects
+and Core's FetchContent sources. QEMU fetches `keycodemapdb` when needed
+and uses its pinned `dtc` for `libfdt` if neither a local `subprojects/dtc`
+nor a usable system `libfdt` is available. For offline Core configuration,
+`paths.nlohmann_json_root` and `paths.cxxopts_root` can point to unpacked
+nlohmann/json 3.11.3 and cxxopts 3.2.0 sources.
 
 ```sh
 python3.12 tools/hako.py doctor
@@ -72,13 +82,45 @@ paths start at the working directory.
 `--build-dir` defaults to `build/` and `--install-dir` defaults to the
 `install/` subdirectory of the build directory. A caller such as
 Hakoniwa Business Pack can set both explicitly. Use the same directories
-for each command. `configure` prepares Core and records the source
-revisions in `resolved.json`. `build` installs Core into the prefix,
-configures and builds QEMU using a source copy under the build directory,
-and builds the plant and guest with `make`. `install` adds
+for each command. Run `configure` before `build` to prepare Core and a
+QEMU source copy under the build directory and record the source revisions
+in `resolved.json`. `build` installs Core into the prefix, refreshes
+QEMU's configuration to find Core using the prepared subprojects, and
+builds QEMU and the plant and guest. `install` adds
 `bin/qemu-system-rx`, `bin/plant` and `share/hakoniwa-qemu/rx-baremetal.elf`
 to the prefix. Use `doctor --for install` or `doctor --for smoke` to
 check the products those commands need.
+
+#### Line trace
+
+To build line trace as well, add `paths.rx_rust_root` (a CDEF-inc/rx-rust
+checkout containing the `RX_RT_REV` in the Makefile) and
+`toolchains.rx_rust` (the toolchain directory containing `bin/rustc`,
+`bin/cargo` and `bin/rx-elf-objcopy`) to the manifest. `build.rx_cpu`
+defaults to `rxv1`. Set it to `rxv2`, `rxv3` or `rxv3e` to build a ROM
+for that core, and use the same core when running QEMU. With the default
+manifest, `doctor` reports line trace as not configured and `build` and
+`install` handle the plant demo.
+
+`configure` stages the guest and its pinned `rx-rt` in the build tree.
+Populate `cargo-home` there with the locked guest dependencies before
+the first build. For example, after `configure`, use the toolchain's
+Cargo in an explicit network step (set `BUILD_DIR` and `RX_TOOLCHAIN`
+to absolute paths):
+
+```sh
+cd "$BUILD_DIR/linetrace-source/guests/rx-linetrace"
+CARGO_HOME="$BUILD_DIR/cargo-home" RUSTC="$RX_TOOLCHAIN/bin/rustc" \
+  "$RX_TOOLCHAIN/bin/cargo" fetch --locked --target rx-none-elf
+```
+
+Run `build` and `install` with the same manifest and directories.
+`install` adds `bin/linetrace-bridge` and
+`share/hakoniwa-qemu/rx-linetrace.rom`, and places the course generator,
+generated `linetrace_world.xml` and QEMU demo PDU JSON files under
+`share/hakoniwa-qemu/linetrace/`. The caller supplies `tb3_sim` and
+`tb3-pdutypes.json` from hakoniwa-mujoco-robots. See
+[docs/linetrace.md](docs/linetrace.md) for the runtime setup.
 
 ## Timing and ordering
 
