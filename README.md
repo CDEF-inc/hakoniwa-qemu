@@ -89,7 +89,17 @@ QEMU's configuration to find Core using the prepared subprojects, and
 builds QEMU and the plant and guest. `install` adds
 `bin/qemu-system-rx`, `bin/plant` and `share/hakoniwa-qemu/rx-baremetal.elf`
 to the prefix. Use `doctor --for install` or `doctor --for smoke` to
-check the products those commands need.
+check the products those commands need. The QEMU copy leaves out
+git-ignored top-level directories of the checkout, such as an in-tree
+`build/`.
+
+Two environment variables, both optional, are read for callers such as
+the Business Pack Recipe:
+
+- `HAKONIWA_RECIPE_INSTALL`: the install directory when `--install-dir`
+  is not given.
+- `HAKONIWA_FOUNDATION_INSTALL`: a prefix added to `CMAKE_PREFIX_PATH`
+  for `configure` and `build`.
 
 #### Line trace
 
@@ -115,7 +125,10 @@ CARGO_HOME="$BUILD_DIR/cargo-home" RUSTC="$RX_TOOLCHAIN/bin/rustc" \
 ```
 
 Run `build` and `install` with the same manifest and directories.
-`install` adds `bin/linetrace-bridge` and
+`doctor` (after `configure`) and `build` check that these dependencies are
+in `cargo-home` before building and print this command if not. `build`
+stages the guest, `bridge.c` and the `Makefile` again, so changes made
+after `configure` are built. `install` adds `bin/linetrace-bridge` and
 `share/hakoniwa-qemu/rx-linetrace.rom`, and places the course generator,
 generated `linetrace_world.xml` and QEMU demo PDU JSON files under
 `share/hakoniwa-qemu/linetrace/`. The caller supplies `tb3_sim` and
