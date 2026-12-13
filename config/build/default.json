@@ -1,0 +1,9 @@
+{
+  "paths": {
+    "hakoniwa_core_pro_root": "../hakoniwa-core-pro",
+    "qemu_root": "../cdef-qemu"
+  },
+  "toolchains": {
+    "rx_gcc": "rx-elf-gcc"
+  }
+}

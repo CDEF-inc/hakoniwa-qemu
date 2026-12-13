@@ -46,6 +46,40 @@ test/determinism.sh 5          # 5 runs: identical, and equal to test/model.py
 `scripts/env.sh` lists every path and version; each one can be set from
 the environment.
 
+### Building with tools/hako.py
+
+For the plant and bare-metal RX demo, use Python 3.12 or later with the
+same build tools, including pkg-config, glib and pixman. Have the
+hakoniwa-core-pro checkout with its submodules and the CDEF-inc QEMU
+checkout with the required Meson subprojects ready before building.
+
+```sh
+python3.12 tools/hako.py doctor
+python3.12 tools/hako.py configure
+python3.12 tools/hako.py build
+python3.12 tools/hako.py test               # same check as smoke determinism
+python3.12 tools/hako.py install
+python3.12 tools/hako.py smoke determinism  # trace comparison and elapsed time
+```
+
+[config/build/default.json](config/build/default.json) uses the sibling
+checkouts `../hakoniwa-core-pro` and `../cdef-qemu` and looks for
+`rx-elf-gcc` on `PATH`. Use `--config` to select another JSON file and
+set `toolchains.rx_gcc` to the path to your RX GCC if needed. Relative
+paths in the manifest start at this repository. Relative command-line
+paths start at the working directory.
+
+`--build-dir` defaults to `build/` and `--install-dir` defaults to the
+`install/` subdirectory of the build directory. A caller such as
+Hakoniwa Business Pack can set both explicitly. Use the same directories
+for each command. `configure` prepares Core and records the source
+revisions in `resolved.json`. `build` installs Core into the prefix,
+configures and builds QEMU using a source copy under the build directory,
+and builds the plant and guest with `make`. `install` adds
+`bin/qemu-system-rx`, `bin/plant` and `share/hakoniwa-qemu/rx-baremetal.elf`
+to the prefix. Use `doctor --for install` or `doctor --for smoke` to
+check the products those commands need.
+
 ## Timing and ordering
 
 See [docs/protocol.md](docs/protocol.md). In short: `delta-us` is the
