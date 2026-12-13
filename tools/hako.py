@@ -365,7 +365,17 @@ def configure_qemu(settings, env):
     source = output_path(settings, settings.build, "qemu-source")
     if source.exists():
         shutil.rmtree(source)
-    shutil.copytree(settings.qemu, source, ignore=shutil.ignore_patterns(".git"))
+    # Skip git-ignored top-level directories such as an in-tree build/ (GBs);
+    # nested ignored paths, such as fetched subprojects, are kept.
+    ignored = {path.rstrip("/") for path in git_read(
+        settings.qemu, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
+    ).splitlines() if path.endswith("/") and "/" not in path.rstrip("/")}
+
+    def skip(directory, names):
+        top = Path(directory) == settings.qemu
+        return [name for name in names if name == ".git" or (top and name in ignored)]
+
+    shutil.copytree(settings.qemu, source, ignore=skip)
     qemu_build = output_path(settings, settings.build, "qemu-build")
     qemu_build.mkdir(exist_ok=True)
     fdt = "internal" if (source / "subprojects/dtc/meson.build").is_file() else "enabled"
@@ -376,12 +386,41 @@ def configure_qemu(settings, env):
     ], env, cwd=qemu_build)
 
 
+def cargo_environment(settings, env):
+    return env | {"CARGO_HOME": str(output_path(settings, settings.build, "cargo-home")),
+                  "RUSTC": str(settings.rx_toolchain / "bin/rustc")}
+
+
+def cargo_fetch_command(settings):
+    guest = settings.build / "linetrace-source/guests/rx-linetrace"
+    return (f"cd {shlex.quote(str(guest))} && "
+            f"CARGO_HOME={shlex.quote(str(settings.build / 'cargo-home'))} "
+            f"RUSTC={shlex.quote(str(settings.rx_toolchain / 'bin/rustc'))} "
+            f"{shlex.quote(str(settings.rx_toolchain / 'bin/cargo'))} "
+            "fetch --locked --target rx-none-elf")
+
+
+def cargo_cache_issue(settings, env):
+    """Whether the staged guest's locked dependencies are in cargo-home."""
+    guest = output_path(settings, settings.build, "linetrace-source/guests/rx-linetrace")
+    if not guest.is_dir():
+        return "line-trace guest is not staged (run configure first)"
+    result = subprocess.run(
+        [settings.rx_toolchain / "bin/cargo", "metadata", "--frozen", "--format-version", "1",
+         "--filter-platform", "rx-none-elf"],
+        cwd=guest, env=cargo_environment(settings, env), capture_output=True, text=True,
+    )
+    if result.returncode:
+        return ("the guest's locked dependencies are not in cargo-home; fetch them with:\n  "
+                + cargo_fetch_command(settings))
+    return None
+
+
 def build_linetrace(settings, env):
     source = output_path(settings, settings.build, "linetrace-source")
     output_path(settings, settings.build, "rust")
-    cargo_home = output_path(settings, settings.build, "cargo-home")
-    run([*linetrace_make_args(settings), "linetrace"],
-        env | {"CARGO_HOME": str(cargo_home)}, cwd=source)
+    run([*linetrace_make_args(settings), "linetrace"], cargo_environment(settings, env),
+        cwd=source)
     world = output_path(settings, settings.build, "linetrace/linetrace_world.xml")
     world.parent.mkdir(parents=True, exist_ok=True)
     xml = subprocess.check_output([sys.executable, ROOT / "demos/linetrace/course.py"],
@@ -395,6 +434,13 @@ def build(settings, revisions, env):
         json.loads(provenance.read_text(encoding="utf-8")) != resolved_configuration(settings, revisions)
     ):
         raise ValueError("run configure with the same manifest and directories before build")
+    if settings.rx_toolchain:
+        # Restage so that edits to the guest, bridge.c or the Makefile since
+        # configure are built, and check the Cargo cache before the long builds.
+        stage_linetrace(settings, env)
+        issue = cargo_cache_issue(settings, env)
+        if issue:
+            raise ValueError(issue)
     jobs = env.get("JOBS") or str(os.cpu_count() or 1)
     core_build = output_path(settings, settings.build, "hakoniwa-build")
     for directory in ("bin", "lib", "etc", "include/hakoniwa", "share/hakoniwa"):
@@ -490,6 +536,14 @@ def main():
                         issues.append(f"missing host tool: {tool}" + package_hint(debian, brew))
         else:
             issues, revisions, notices = build_prerequisites(settings)
+            if args.command == "doctor" and settings.rx_toolchain and not issues:
+                if (settings.build / "linetrace-source").is_dir():
+                    issue = cargo_cache_issue(settings, os.environ.copy())
+                    if issue:
+                        issues.append(issue)
+                else:
+                    notices.append("line trace: after configure, fetch the guest's Cargo "
+                                   "dependencies into cargo-home (see README)")
             if args.command == "doctor":
                 for notice in notices:
                     print(notice, flush=True)
