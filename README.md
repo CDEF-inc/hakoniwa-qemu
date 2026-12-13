@@ -122,6 +122,39 @@ generated `linetrace_world.xml` and QEMU demo PDU JSON files under
 `tb3-pdutypes.json` from hakoniwa-mujoco-robots. See
 [docs/linetrace.md](docs/linetrace.md) for the runtime setup.
 
+#### RX toolchain setup
+
+These explicit commands print their network use and output directory
+before fetching or building. Use a separate `--build-dir` for the
+toolchains.
+
+```sh
+# x86-64 Linux, for the line-trace guest
+python3.12 tools/hako.py toolchain fetch --build-dir "$PWD/build/toolchains"
+
+# Linux for the bare-metal guest, or macOS for both guests
+python3.12 tools/hako.py toolchain build --build-dir "$PWD/build/toolchains" \
+  --rx-rust-root ../rx-rust
+```
+
+On Linux, `fetch` checks the SHA-256 digests of the `toolchain-2026-11-18`
+RX Rust archive and release `VERSIONS` file and unpacks
+`rx-toolchain-x86_64-linux/`. Use that directory for `toolchains.rx_rust`.
+The archive has no `rx-elf-gcc`. On both hosts `build` makes GNU RX GCC
+14.2.0 and Binutils 2.43 from verified source archives. Set
+`toolchains.rx_gcc` to the resulting `rx-gnu/install/bin/rx-elf-gcc`.
+On Ubuntu the GNU build also needs `patch`, `bison`, `flex`, `libgmp-dev`,
+`libmpfr-dev`, `libmpc-dev` and `zlib1g-dev`. On macOS use Homebrew's
+`make`, `gmp`, `mpfr` and `libmpc`.
+
+`build` uses a caller-prepared CDEF-inc/rx-rust checkout at
+`41e6f7dec29c7b04dba1f0f6cf16ad2c1458db72`. On macOS, initialize its
+`rust` submodule and Rust's `src/llvm-project`, `library/backtrace` and
+`src/tools/cargo` submodules at their pinned revisions before running
+the command. The macOS build also builds RX LLVM and Rust, which can take
+hours, and exposes `rx-rust-toolchain/` for `toolchains.rx_rust`. Keep
+that toolchain at its original build path so Rust can find its sysroot.
+
 ## Timing and ordering
 
 See [docs/protocol.md](docs/protocol.md). In short: `delta-us` is the

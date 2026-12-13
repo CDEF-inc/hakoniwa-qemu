@@ -453,7 +453,12 @@ def main():
         print("tools/hako.py requires Python 3.12 or later", file=sys.stderr)
         return 2
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["toolchain"]:
+        sys.dont_write_bytecode = True
+        from hako_toolchain import main as toolchain_main
+        return toolchain_main(sys.argv[2:])
+
+    parser = argparse.ArgumentParser(description=__doc__, epilog="RX toolchain setup: %(prog)s toolchain --help")
     parser.add_argument("command", choices=("doctor", "configure", "build", "test", "install", "smoke"))
     parser.add_argument("mode", nargs="?", choices=("determinism",))
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
