@@ -51,6 +51,10 @@ hako-cmd recover > /dev/null 2>&1
 # The bridge's conductor thread sleeps 100 us when the world time cannot
 # move, instead of yielding in a loop: one core less, same speed.
 export HAKO_CONDUCTOR_IDLE_SLEEP_USEC=${HAKO_CONDUCTOR_IDLE_SLEEP_USEC:-100}
+# The assets (QEMU's device, the bridge and tb3_sim) sleep 100 us while
+# they wait for the world time, instead of asking again at once (core-pro
+# #121): about one core less each, same speed.
+export HAKO_ASSET_IDLE_SLEEP_USEC=${HAKO_ASSET_IDLE_SLEEP_USEC:-100}
 cd "$out/pdu"
 "$BUILD/linetrace-bridge" bridge.json $step_us > "$out/bridge.log" 2>&1 &
 bridge=$!

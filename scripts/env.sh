@@ -5,7 +5,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD=${HAKO_BUILD_ABSOLUTE:-$(realpath -m "${BUILD:-$ROOT/build}")}
 # hakoniwa-core-pro, pinned to the commit the demo was tested with.
 HAKO_REPO=${HAKO_REPO:-https://github.com/hakoniwalab/hakoniwa-core-pro.git}
-HAKO_REF=${HAKO_REF:-722ce022201547eca00c7ab630392faa53f2a431}
+HAKO_REF=${HAKO_REF:-2cedb9e68aef323f65f392c777fee824d13e1122}
 HAKO_SRC=${HAKO_SRC:-$BUILD/hakoniwa-core-pro}
 HAKO_PREFIX=${HAKO_PREFIX:-$BUILD/install}
 HAKO_MMAP=${HAKO_MMAP:-$BUILD/mmap}
