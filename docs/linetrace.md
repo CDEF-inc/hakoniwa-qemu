@@ -117,19 +117,26 @@ The guest steps 10 ms (`delta-us=10000`); the bridge follows the same
 two-half protocol as the QEMU device. tb3_sim steps 1 ms and does not
 follow that protocol, so runs are not bit-for-bit repeatable. tb3_sim
 paces itself to real time; with `-icount shift=7` QEMU keeps up (about
-0.85x real time in a headless run).
+0.97x real time in a headless run, 0.85x without the idle sleeps below).
 
-CPU use in a headless run, per thread:
+CPU use in a headless run (RXv3e guest, 20 s window from 20 s, % of one
+core), with the assets' idle sleep off and on:
 
-| Thread | CPU | Why |
+| Thread | `HAKO_ASSET_IDLE_SLEEP_USEC=0` | `=100` (run script) |
 | --- | --- | --- |
-| QEMU's CPU thread | ~10% | the guest sleeps in `wait` between steps |
-| QEMU's hakoniwa-asset thread | ~80% | `hako_asset_usleep` |
-| bridge, asset (main) thread | ~100% | `hako_asset_usleep` |
-| bridge, conductor thread | ~10% | sleeps 100 us when idle (`HAKO_CONDUCTOR_IDLE_SLEEP_USEC`, set by the run script; ~100% when it yields instead) |
+| QEMU's CPU thread | 3.4% | 3.8% |
+| QEMU's hakoniwa-asset thread | 80.0% | 3.6% |
+| QEMU's main thread | 3.0% | 3.2% |
+| bridge, asset (main) thread | 103.1% | 3.2% |
+| bridge, conductor thread | 2.8% | 2.9% |
+| tb3_sim | 13.5% | 3.1% |
+| simulated time after 50 s | 43.3 s | 48.3 s |
 
-`hako_asset_usleep` waits for the world time in a loop without sleeping
-or yielding (`hako_asset_impl_proc` in core-pro's
-`sources/assets/callback/src/hako_asset_impl.cpp`), and core-pro has no
-setting for it. A 500 us conductor sleep slows the run slightly (17.0 s
-of simulated time in 20 s, against 17.5 s).
+While an asset waits for the world time, `hako_asset_usleep` asks again
+at once unless `HAKO_ASSET_IDLE_SLEEP_USEC` is set (core-pro #121); the
+conductor has the same choice (`HAKO_CONDUCTOR_IDLE_SLEEP_USEC`). The run
+script sets both to 100 us. Only the waiting changes: the guest still
+gets 10 CMT0 ticks per step, and the run is no slower (an 80 s run laps
+the oval at about 53 s, as before). `run-demo.sh` and
+`test/determinism.sh` leave both unset, so the P-control demo runs as
+fast as it can.
