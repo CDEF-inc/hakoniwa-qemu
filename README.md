@@ -112,14 +112,30 @@ for that core, and use the same core when running QEMU. With the default
 manifest, `doctor` reports line trace as not configured and `build` and
 `install` handle the plant demo.
 
-`configure` stages the guest and its pinned `rx-rt` in the build tree.
+`build.rx_board` picks the guest: `gdbsim` (default, the RX62N guest
+above) or `ek-rx74m`, the EK-RX74M guest on rx74-hal
+([docs/linetrace.md](docs/linetrace.md#the-ek-rx74m-guest)), built for
+RXv3e (`build.rx_cpu` must then be unset or `rxv3e`). Its
+`paths.rx_rust_root` must contain the `RX74_REV` in the Makefile. Its PAC
+is generated from e2 studio's `RX74M.sfrx`, which is not redistributed:
+set `paths.rx74m_sfrx` to the file, or leave it unset for rx74-pac to look
+in e2 studio's support files. The first build of the PAC takes about ten
+minutes. `install` then adds `share/hakoniwa-qemu/rx74-linetrace.elf` (for
+`-kernel`) instead of the ROM.
+
+```json
+"build": { "rx_board": "ek-rx74m" }
+```
+
+`configure` stages the guest and its pinned `rx-rt` (for `ek-rx74m`,
+`rx74-crates`: rx-rt, rx74-hal and its PAC crates) in the build tree.
 Populate `cargo-home` there with the locked guest dependencies before
 the first build. For example, after `configure`, use the toolchain's
 Cargo in an explicit network step (set `BUILD_DIR` and `RX_TOOLCHAIN`
 to absolute paths):
 
 ```sh
-cd "$BUILD_DIR/linetrace-source/guests/rx-linetrace"
+cd "$BUILD_DIR/linetrace-source/guests/rx-linetrace"   # or rx74-linetrace
 CARGO_HOME="$BUILD_DIR/cargo-home" RUSTC="$RX_TOOLCHAIN/bin/rustc" \
   "$RX_TOOLCHAIN/bin/cargo" fetch --locked --target rx-none-elf
 ```

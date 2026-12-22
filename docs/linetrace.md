@@ -160,8 +160,8 @@ connected the MCU does not run after a reset (rx-rust#187).
 
 QEMU needs the `ek-rx74m` board with GTIOC14B on P807, which came with
 CDEF-inc/qemu#28 (rx/v11.1, merged into hakoniwa/v11.1). `make linetrace`
-and the RX62N guest are unchanged; `tools/hako.py` builds and installs the
-RX62N guest only.
+and the RX62N guest are unchanged. `tools/hako.py` builds and installs
+this guest with `build.rx_board` set to `ek-rx74m` (README).
 
 ## Timing
 
