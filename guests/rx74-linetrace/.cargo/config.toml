@@ -1,0 +1,7 @@
+# Needs a CDEF-inc/rx-rust toolchain, 2026-11-18 or later. The RX74M's
+# core is RXv3 with the double-precision FPU: rxv3e.
+[build]
+target = "rx-none-elf"
+
+[target.rx-none-elf]
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "target-cpu=rxv3e"]

@@ -8,6 +8,12 @@
  * It also runs the conductor. Each guest step (STEP_US) is two halves,
  * like the QEMU device: sensor written in the first half, the actuator
  * read in the second (docs/protocol.md).
+ *
+ * With "pwm" (the EK-RX74M guest), the guest sees only the board's own
+ * devices, through hakoniwa-asset's in-map and out-duty: RX/sensor's
+ * first word is the line sensor's voltage on AN000 in microvolts, and
+ * RX/actuator holds the duties of the left and the right wheel's PWM pins
+ * in parts per million. Forward speed and turn rate come from those.
  */
 #include "hako_asset.h"
 #include "hako_conductor.h"
@@ -47,7 +53,17 @@ struct rx_actuator {
     uint32_t steps;    /* steps the guest handled */
 };
 
+/* RX/actuator with "pwm": the wheels' duties, 0 .. 1000000 ppm */
+struct rx_duty {
+    int32_t left, right;
+    uint32_t unused[2];
+};
+
+/* With "pwm": reflectance 100 (white) is 3.3 V, the A/D's full scale. */
+#define UV_PER_REFLECT 33000
+
 static long step_us = 10000;
+static int pwm;
 
 static double clampd(double v, double lo, double hi)
 {
@@ -112,11 +128,28 @@ static void write_command(const struct rx_actuator *a)
 static int on_initialize(hako_asset_context_t *ctx) { (void)ctx; return 0; }
 static int on_reset(hako_asset_context_t *ctx) { (void)ctx; return 0; }
 
+/*
+ * The command from the wheels' duties (per mille of full speed: duty =
+ * forward -/+ turn / 2 for the left / right wheel). steps counts the steps
+ * with a wheel turning: the guest is alive.
+ */
+static void command_from_duty(const struct rx_duty *d, struct rx_actuator *a)
+{
+    a->forward = (d->left + d->right) / 2000;
+    a->turn = (d->right - d->left) / 1000;
+    a->ticks = 0;
+    if (d->left > 0 || d->right > 0) {
+        a->steps++;
+    }
+}
+
 static int on_manual_timing_control(hako_asset_context_t *ctx)
 {
     (void)ctx;
     struct rx_sensor s = { 100, 0, 0, 0 };
+    struct rx_sensor in;
     struct rx_actuator a = { 0, 0, 0, 0 };
+    struct rx_duty d = { 0, 0, { 0, 0 } };
     double x = 0, y = 0, yaw = 0;
 
     for (;;) {
@@ -127,11 +160,20 @@ static int on_manual_timing_control(hako_asset_context_t *ctx)
             s.x_mm = (int32_t)lround(x * 1000);
             s.y_mm = (int32_t)lround(y * 1000);
         }
-        hako_asset_pdu_write(RX, RX_SENSOR, (const char *)&s, sizeof(s));
+        in = s;
+        if (pwm) {
+            in.reflect = s.reflect * UV_PER_REFLECT;
+        }
+        hako_asset_pdu_write(RX, RX_SENSOR, (const char *)&in, sizeof(in));
         if (hako_asset_usleep(step_us / 2) != 0) {
             break;
         }
-        hako_asset_pdu_read(RX, RX_ACTUATOR, (char *)&a, sizeof(a));
+        if (pwm) {
+            hako_asset_pdu_read(RX, RX_ACTUATOR, (char *)&d, sizeof(d));
+            command_from_duty(&d, &a);
+        } else {
+            hako_asset_pdu_read(RX, RX_ACTUATOR, (char *)&a, sizeof(a));
+        }
         write_command(&a);
         if (hako_asset_usleep(step_us / 2) != 0) {
             break;
@@ -156,13 +198,14 @@ static hako_asset_callbacks_t callbacks = {
 
 int main(int argc, const char *argv[])
 {
-    if (argc < 2 || argc > 3) {
-        fprintf(stderr, "usage: %s pdudef.json [STEP_US]\n", argv[0]);
+    if (argc < 2 || argc > 4 || (argc == 4 && strcmp(argv[3], "pwm") != 0)) {
+        fprintf(stderr, "usage: %s pdudef.json [STEP_US [pwm]]\n", argv[0]);
         return 1;
     }
-    if (argc == 3) {
+    if (argc >= 3) {
         step_us = atol(argv[2]);
     }
+    pwm = argc == 4;
     /* tb3_sim steps 1 ms; the guest and this bridge step_us / 2. */
     hako_conductor_start(1000, step_us);
     if (hako_asset_register("LineTraceBridge", argv[1], &callbacks,

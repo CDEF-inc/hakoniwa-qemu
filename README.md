@@ -184,6 +184,7 @@ runs are reproducible.
 | `assets/plant/` | Host plant asset; also starts the conductor |
 | `guests/rx-baremetal/` | Bare-metal RX guest: P controller polling the MMIO window |
 | `guests/rx-linetrace/` | Rust RX guest: line-trace controller |
+| `guests/rx74-linetrace/` | The same controller for the EK-RX74M, on rx74-hal (A/D in, PWM out) |
 | `demos/linetrace/` | Line-trace course, PDU definitions, and the TB3 bridge asset |
 | `scripts/` | Build and run scripts |
 | `test/` | Reference model and determinism test |

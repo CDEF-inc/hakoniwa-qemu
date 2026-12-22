@@ -111,6 +111,47 @@ tb3_sim is started without its own conductor, without the gamepad
 deadzone (it would zero small corrections), and with higher yaw rate and
 acceleration limits than its gamepad defaults.
 
+## The EK-RX74M guest
+
+`guests/rx74-linetrace` is the same controller written for a real board,
+Renesas's EK-RX74M, using only the board's own peripherals through
+rx74-hal (CDEF-inc/rx-rust). It runs on CDEF-inc/qemu's `ek-rx74m`,
+where hakoniwa-asset connects the PDUs to those peripherals, and the same
+ELF runs on the board:
+
+| Signal | EK-RX74M | In QEMU |
+| --- | --- | --- |
+| Line sensor | AN000 (P400), 0 V black .. 3.3 V white, ADC16H 12 bits | `in-map` sets `/machine/mcu/adc/an0-uv` from RX/sensor's first word |
+| Left wheel | GPTW8 PWM on PF05 (GTIOC8B, LED1), 1 kHz | `out-duty` puts `pin[245]`'s duty in RX/actuator's first word |
+| Right wheel | GPTW14 PWM on P807 (GTIOC14B, LED2), 1 kHz | `out-duty`, `pin[135]`, second word |
+| Period | embassy-time `Ticker` every 10 ms (CMTW0 / CMTW1) | the step is 10 ms of virtual time |
+
+The wheels only go forward: their duties are forward speed minus and plus
+half the turn rate, 0 to 100 % of full speed. The bridge, started with
+`pwm`, writes the sensor as microvolts (reflectance x 33000) and turns the
+duties back into forward speed and turn rate for tb3_sim. No MMIO window
+is mapped and the guest does not see the Hakoniwa step; its 10 ms ticker
+is not aligned with the steps, so a duty change can land mid-step and
+show as a blend for one step. The bridge's `steps` counts the steps with a
+wheel turning.
+
+Build it with a clone of CDEF-inc/rx-rust that has `RX74_REV` (rx-rt,
+rx74-hal and its PAC are taken from there into `build/rx74-crates`), and
+e2 studio's `RX74M.sfrx`, from which rx74-pac generates the registers: it
+is looked for under e2 studio's support files (also from WSL, under
+`/mnt/c/Users/*`), or set `RX74M_SFRX` to it. The first build compiles the
+PAC and takes a few minutes.
+
+```bash
+make linetrace-rx74 RX_TOOLCHAIN=/path/to/rx-toolchain-x86_64-linux
+RX_BOARD=ek-rx74m scripts/run-linetrace.sh 80
+```
+
+QEMU needs the `ek-rx74m` board with GTIOC14B on P807, which came with
+CDEF-inc/qemu#28 (rx/v11.1, merged into hakoniwa/v11.1). `make linetrace`
+and the RX62N guest are unchanged; `tools/hako.py` builds and installs the
+RX62N guest only.
+
 ## Timing
 
 The guest steps 10 ms (`delta-us=10000`); the bridge follows the same
