@@ -147,6 +147,17 @@ make linetrace-rx74 RX_TOOLCHAIN=/path/to/rx-toolchain-x86_64-linux
 RX_BOARD=ek-rx74m scripts/run-linetrace.sh 80
 ```
 
+On the board (2026-12-22, EK-RX74M through an E2 Lite with rx-rust's
+`scripts/hw/e2-server.sh`), the same `build/rx74-linetrace.elf` runs from
+the code MRAM. With AN000 left open it read about 1035 (0.83 V,
+reflectance 25); stopping the CPU every 2 s showed the left and the right
+duty at 600 and 400 per mille, the controller's output for that reading,
+with both GPTW channels at 1 kHz. LED1 and LED2 light while their pin is
+High, so a brighter LED means a higher duty; the two LEDs differ in
+colour, though, so compare each one with itself. It also runs on its own
+once the E2 Lite cable is unplugged and SW3 pressed: with the debugger
+connected the MCU does not run after a reset (rx-rust#187).
+
 QEMU needs the `ek-rx74m` board with GTIOC14B on P807, which came with
 CDEF-inc/qemu#28 (rx/v11.1, merged into hakoniwa/v11.1). `make linetrace`
 and the RX62N guest are unchanged; `tools/hako.py` builds and installs the
