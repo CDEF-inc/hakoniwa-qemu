@@ -1,0 +1,40 @@
+[package]
+name = "rx74-linetrace"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# CDEF-inc/rx-rust's crates at RX74_REV, unpacked into build/rx74-crates by
+# `make linetrace-rx74` (docs/linetrace.md): rx-rt (startup, vectors,
+# link.x and the executor) and rx74-hal, whose PAC is generated from e2
+# studio's RX74M.sfrx.
+rx-rt = { path = "../../build/rx74-crates/rx-rt", features = ["critical-section", "executor"] }
+rx74-hal = { path = "../../build/rx74-crates/rx74-hal", features = ["rx74m", "embassy-time-driver"] }
+critical-section = "1.2"
+embedded-hal = "1.0"
+embassy-executor = "0.10"
+embassy-time = "0.5"
+
+[[bin]]
+name = "rx74-linetrace"
+test = false
+bench = false
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+debug = true
+
+[profile.dev]
+opt-level = 1
+panic = "abort"
+
+# rx74-pac is about 47 MB of generated source: with debug info rustc takes
+# over ten minutes on it (the same settings as rx-rust's tests).
+[profile.release.package.rx74-pac]
+debug = false
+[profile.dev.package.rx74-pac]
+debug = false
+opt-level = "s"

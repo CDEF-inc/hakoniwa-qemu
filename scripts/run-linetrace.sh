@@ -4,6 +4,9 @@
 #   run-linetrace.sh [SECONDS]
 # RX_CPU picks QEMU's core (default rxv1, the RX62N's); it must match the
 # RX_CPU that `make linetrace` built the guest for.
+# RX_BOARD=ek-rx74m runs the EK-RX74M guest of `make linetrace-rx74`
+# instead, on QEMU's ek-rx74m: the sensor on its A/D converter and the
+# wheels on its PWM pins (RX_CPU does not apply).
 # MUJOCO_ROBOTS is a hakoniwa-mujoco-robots checkout built against
 # $HAKO_PREFIX (docs/linetrace.md). HAKO_TB3_DISABLE_VIEWER=1 runs headless.
 set -u
@@ -14,13 +17,36 @@ mj=$(cd "$mj" && pwd) || exit 1
 out=$BUILD/linetrace
 qemu=$QEMU_BUILD/qemu-system-rx
 tb3=$mj/src/cmake-build/main_for_sample/tb3/tb3_sim
-guest=$BUILD/rx-linetrace.rom
 step_us=10000
-rx_cpu=${RX_CPU:-rxv1}
-case $rx_cpu in
-  rxv1) cpu_opt=() ;;
-  rxv2|rxv3|rxv3e) cpu_opt=(-cpu "$rx_cpu") ;;
-  *) echo "RX_CPU must be rxv1, rxv2, rxv3 or rxv3e" >&2; exit 1 ;;
+asset_opts="asset=RxLineTrace,config=rx.json,robot=RX,delta-us=$step_us,in-channel=0,out-channel=1,in-size=16,out-size=16"
+case ${RX_BOARD:-gdbsim} in
+  gdbsim)
+    guest=$BUILD/rx-linetrace.rom
+    rx_cpu=${RX_CPU:-rxv1}
+    case $rx_cpu in
+      rxv1) cpu_opt=() ;;
+      rxv2|rxv3|rxv3e) cpu_opt=(-cpu "$rx_cpu") ;;
+      *) echo "RX_CPU must be rxv1, rxv2, rxv3 or rxv3e" >&2; exit 1 ;;
+    esac
+    # The guest reads and writes the PDUs at 0xE00000.
+    machine=(-M gdbsim-r5f562n8 "${cpu_opt[@]}" -bios "$guest"
+             -device "hakoniwa-asset,$asset_opts,addr=0xe00000")
+    bridge_mode=()
+    ;;
+  ek-rx74m)
+    guest=$BUILD/rx74-linetrace.elf
+    # The sensor's voltage goes to AN000; the duties of PF05 (GTIOC8B,
+    # left wheel) and P807 (GTIOC14B, right wheel) come back.
+    # The lists need the JSON form of -device.
+    machine=(-M ek-rx74m -kernel "$guest" -device "{\"driver\": \"hakoniwa-asset\",
+        \"asset\": \"RxLineTrace\", \"config\": \"rx.json\", \"robot\": \"RX\",
+        \"delta-us\": $step_us, \"in-channel\": 0, \"out-channel\": 1,
+        \"in-size\": 16, \"out-size\": 16,
+        \"in-map\": [\"0=/machine/mcu/adc/an0-uv\"],
+        \"out-duty\": [\"0=/machine/mcu/port/pin[245]\", \"4=/machine/mcu/port/pin[135]\"]}")
+    bridge_mode=(pwm)
+    ;;
+  *) echo "RX_BOARD must be gdbsim or ek-rx74m" >&2; exit 1 ;;
 esac
 
 for f in "$qemu" "$tb3" "$BUILD/linetrace-bridge" "$guest"; do
@@ -56,7 +82,7 @@ export HAKO_CONDUCTOR_IDLE_SLEEP_USEC=${HAKO_CONDUCTOR_IDLE_SLEEP_USEC:-100}
 # #121): about one core less each, same speed.
 export HAKO_ASSET_IDLE_SLEEP_USEC=${HAKO_ASSET_IDLE_SLEEP_USEC:-100}
 cd "$out/pdu"
-"$BUILD/linetrace-bridge" bridge.json $step_us > "$out/bridge.log" 2>&1 &
+"$BUILD/linetrace-bridge" bridge.json $step_us "${bridge_mode[@]}" > "$out/bridge.log" 2>&1 &
 bridge=$!
 sleep 1
 # tb3_sim: no conductor of its own, no gamepad deadzone, and a TB3 that
@@ -67,10 +93,8 @@ sleep 1
     HAKO_TB3_MAX_YAW_ACCELERATION=20 HAKO_TB3_MAX_LINEAR_ACCELERATION=1 \
     exec "$tb3") > "$out/tb3.log" 2>&1 &
 tb3_pid=$!
-"$qemu" -M gdbsim-r5f562n8 "${cpu_opt[@]}" -bios "$guest" -display none \
-    -serial none -monitor none -icount shift=7,sleep=off \
-    -device hakoniwa-asset,asset=RxLineTrace,config=rx.json,robot=RX,addr=0xe00000,delta-us=$step_us,in-channel=0,out-channel=1,in-size=16,out-size=16 \
-    > "$out/qemu.log" 2>&1 &
+"$qemu" "${machine[@]}" -display none -serial none -monitor none \
+    -icount shift=7,sleep=off > "$out/qemu.log" 2>&1 &
 qemu_pid=$!
 
 # A process that exits before the stop is a failed run: report it with
