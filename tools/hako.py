@@ -18,6 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "config/build/default.json"
 CORE_DEFAULTS = Path("cmake/hako_build_defaults.conf")
 RX_RT_REV = "41e6f7dec29c7b04dba1f0f6cf16ad2c1458db72"  # Makefile's rx-rt pin
+RX74_REV = "6b242ae7518a7c9176ce69e24658341b0627f8e2"  # Makefile's rx74-hal pin
+# build.rx_board: the guest of each board, and its make target, built
+# product and installed name.
+BOARDS = {
+    "gdbsim": ("rx-linetrace", "linetrace", "rx-linetrace.rom"),
+    "ek-rx74m": ("rx74-linetrace", "linetrace-rx74", "rx74-linetrace.elf"),
+}
 CORE_SOURCES = (
     ("nlohmann_json_root", "json", "single_include/nlohmann/json.hpp"),
     ("cxxopts_root", "cxxopts", "include/cxxopts.hpp"),
@@ -30,7 +37,6 @@ PRODUCTS = (
 )
 LINETRACE_PRODUCTS = (
     ("linetrace-bridge", "bin/linetrace-bridge", True),
-    ("rx-linetrace.rom", "share/hakoniwa-qemu/rx-linetrace.rom", False),
     ("linetrace/linetrace_world.xml", "share/hakoniwa-qemu/linetrace/linetrace_world.xml", False),
 )
 LINETRACE_ASSETS = (
@@ -47,6 +53,8 @@ class Settings:
     rx_rust: Path | None
     rx_toolchain: Path | None
     rx_cpu: str
+    rx_board: str
+    rx74m_sfrx: Path | None
     core_sources: tuple[Path | None, ...]
     build: Path
     prefix: Path
@@ -56,8 +64,15 @@ class Settings:
         return tuple(path for path in (self.core, self.qemu, self.rx_rust) if path is not None)
 
     @property
+    def guest(self):
+        return BOARDS[self.rx_board][0]
+
+    @property
     def products(self):
-        return PRODUCTS + LINETRACE_PRODUCTS if self.rx_toolchain else PRODUCTS
+        if not self.rx_toolchain:
+            return PRODUCTS
+        image = BOARDS[self.rx_board][2]
+        return PRODUCTS + LINETRACE_PRODUCTS + ((image, f"share/hakoniwa-qemu/{image}", False),)
 
 
 def load_settings(args):
@@ -91,9 +106,16 @@ def load_settings(args):
     rx_rust = path_entry("paths", "rx_rust_root", required=False)
     if rx_toolchain and not rx_rust:
         raise ValueError(f"{config}: set paths.rx_rust_root when toolchains.rx_rust is set")
-    rx_cpu = entry("build", "rx_cpu", default="rxv1")
+    rx_board = entry("build", "rx_board", default="gdbsim")
+    if rx_board not in BOARDS:
+        raise ValueError(f"{config}: build.rx_board must be gdbsim or ek-rx74m")
+    # The EK-RX74M's core is RXv3e; build.rx_cpu picks the gdbsim guest's.
+    rx_cpu = entry("build", "rx_cpu", default="rxv3e" if rx_board == "ek-rx74m" else "rxv1")
     if rx_cpu not in ("rxv1", "rxv2", "rxv3", "rxv3e"):
         raise ValueError(f"{config}: build.rx_cpu must be rxv1, rxv2, rxv3 or rxv3e")
+    if rx_board == "ek-rx74m" and rx_cpu != "rxv3e":
+        raise ValueError(f"{config}: build.rx_cpu must be rxv3e (or unset) for ek-rx74m")
+    rx74m_sfrx = path_entry("paths", "rx74m_sfrx", required=False)
     core_sources = tuple(path_entry("paths", key, required=False) for key, _, _ in CORE_SOURCES)
     return Settings(
         config,
@@ -103,6 +125,8 @@ def load_settings(args):
         rx_rust,
         rx_toolchain,
         rx_cpu,
+        rx_board,
+        rx74m_sfrx,
         core_sources,
         build,
         Path(prefix).resolve(),
@@ -137,13 +161,22 @@ def linetrace_prerequisites(settings, issues, revisions):
     if not (root / ".git").exists():
         issues.append(f"paths.{key}: rx-rust checkout not found: {root}")
     elif shutil.which("git"):
+        rev, crate = ((RX74_REV, "rx74-hal") if settings.rx_board == "ek-rx74m"
+                      else (RX_RT_REV, "rx-rt"))
         try:
             head = git_read(root, "rev-parse", "HEAD")
-            git_read(root, "cat-file", "-e", f"{RX_RT_REV}:crates/rx-rt/Cargo.toml")
+            git_read(root, "cat-file", "-e", f"{rev}:crates/{crate}/Cargo.toml")
         except subprocess.CalledProcessError:
-            issues.append(f"paths.{key}: {root} does not contain rx-rt at {RX_RT_REV}")
+            issues.append(f"paths.{key}: {root} does not contain {crate} at {rev}")
         else:
             revisions[key] = {"root": str(root), "revision": head, "rx_rt_revision": RX_RT_REV}
+            if settings.rx_board == "ek-rx74m":
+                revisions[key]["rx74_revision"] = RX74_REV
+    # rx74-pac generates its registers from e2 studio's RX74M.sfrx (not
+    # redistributable): paths.rx74m_sfrx, or e2 studio's support files,
+    # which its build script finds by itself.
+    if settings.rx74m_sfrx and not settings.rx74m_sfrx.is_file():
+        issues.append(f"paths.rx74m_sfrx: not found: {settings.rx74m_sfrx}")
 
     bin_dir = settings.rx_toolchain / "bin"
     missing = [str(bin_dir / name) for name in ("rustc", "cargo", "rx-elf-objcopy")
@@ -294,6 +327,7 @@ def build_environment(settings):
 def linetrace_make_args(settings):
     return ["make", f"BUILD={settings.build}", f"HAKO_PREFIX={settings.prefix}",
             f"RX_RUST={settings.rx_rust}", f"RX_RT_REV={RX_RT_REV}",
+            f"RX74_REV={RX74_REV}",
             f"RX_TOOLCHAIN={settings.rx_toolchain}", f"RX_CPU={settings.rx_cpu}",
             "RX_CARGO_FLAGS=--frozen"]
 
@@ -307,14 +341,19 @@ def stage_linetrace(settings, env):
         (source / directory).mkdir(parents=True)
     shutil.copy2(ROOT / "Makefile", source)
     shutil.copy2(ROOT / "demos/linetrace/bridge.c", source / "demos/linetrace")
-    shutil.copytree(ROOT / "guests/rx-linetrace", source / "guests/rx-linetrace",
+    shutil.copytree(ROOT / "guests" / settings.guest, source / "guests" / settings.guest,
                     ignore=shutil.ignore_patterns("target"))
-    runtime = output_path(settings, settings.build, "rx-rt")
-    stamp = output_path(settings, settings.build, f"rx-rt/.rev-{RX_RT_REV}")
-    (source / "build/rx-rt").symlink_to(runtime, target_is_directory=True)
+    # The EK-RX74M guest takes rx-rt with rx74-hal and its PAC crates.
+    if settings.rx_board == "ek-rx74m":
+        name, rev, check = "rx74-crates", RX74_REV, "rx74-hal/Cargo.toml"
+    else:
+        name, rev, check = "rx-rt", RX_RT_REV, "Cargo.toml"
+    runtime = output_path(settings, settings.build, name)
+    stamp = output_path(settings, settings.build, f"{name}/.rev-{rev}")
+    (source / "build" / name).symlink_to(runtime, target_is_directory=True)
     run([*linetrace_make_args(settings), stamp], env, cwd=source)
-    if not (runtime / "Cargo.toml").is_file():
-        raise ValueError(f"rx-rt at {RX_RT_REV} was not staged in {runtime}")
+    if not (runtime / check).is_file():
+        raise ValueError(f"{name} at {rev} was not staged in {runtime}")
 
 
 def resolved_configuration(settings, revisions):
@@ -324,7 +363,9 @@ def resolved_configuration(settings, revisions):
         "rx_gcc": shutil.which(settings.rx_gcc), "qemu_target": "rx-softmmu",
         "core_sources": {name: str(root) if root is not None else None
                          for (_, name, _), root in zip(CORE_SOURCES, settings.core_sources)},
-        "linetrace": {"toolchain": str(settings.rx_toolchain), "cpu": settings.rx_cpu}
+        "linetrace": {"toolchain": str(settings.rx_toolchain), "cpu": settings.rx_cpu,
+                      "board": settings.rx_board,
+                      "rx74m_sfrx": str(settings.rx74m_sfrx) if settings.rx74m_sfrx else None}
         if settings.rx_toolchain else None,
     }
 
@@ -387,12 +428,15 @@ def configure_qemu(settings, env):
 
 
 def cargo_environment(settings, env):
-    return env | {"CARGO_HOME": str(output_path(settings, settings.build, "cargo-home")),
-                  "RUSTC": str(settings.rx_toolchain / "bin/rustc")}
+    env = env | {"CARGO_HOME": str(output_path(settings, settings.build, "cargo-home")),
+                 "RUSTC": str(settings.rx_toolchain / "bin/rustc")}
+    if settings.rx74m_sfrx:
+        env["RX74M_SFRX"] = str(settings.rx74m_sfrx)
+    return env
 
 
 def cargo_fetch_command(settings):
-    guest = settings.build / "linetrace-source/guests/rx-linetrace"
+    guest = settings.build / "linetrace-source/guests" / settings.guest
     return (f"cd {shlex.quote(str(guest))} && "
             f"CARGO_HOME={shlex.quote(str(settings.build / 'cargo-home'))} "
             f"RUSTC={shlex.quote(str(settings.rx_toolchain / 'bin/rustc'))} "
@@ -402,7 +446,7 @@ def cargo_fetch_command(settings):
 
 def cargo_cache_issue(settings, env):
     """Whether the staged guest's locked dependencies are in cargo-home."""
-    guest = output_path(settings, settings.build, "linetrace-source/guests/rx-linetrace")
+    guest = output_path(settings, settings.build, f"linetrace-source/guests/{settings.guest}")
     if not guest.is_dir():
         return "line-trace guest is not staged (run configure first)"
     result = subprocess.run(
@@ -418,9 +462,9 @@ def cargo_cache_issue(settings, env):
 
 def build_linetrace(settings, env):
     source = output_path(settings, settings.build, "linetrace-source")
-    output_path(settings, settings.build, "rust")
-    run([*linetrace_make_args(settings), "linetrace"], cargo_environment(settings, env),
-        cwd=source)
+    output_path(settings, settings.build, "rust-rx74" if settings.rx_board == "ek-rx74m" else "rust")
+    run([*linetrace_make_args(settings), BOARDS[settings.rx_board][1]],
+        cargo_environment(settings, env), cwd=source)
     world = output_path(settings, settings.build, "linetrace/linetrace_world.xml")
     world.parent.mkdir(parents=True, exist_ok=True)
     xml = subprocess.check_output([sys.executable, ROOT / "demos/linetrace/course.py"],
